@@ -1,0 +1,289 @@
+@php
+    if (!isset($cart)) {
+        $cartSummary = \App\Models\Frontend\Buffer\Buffer::getActiveCartSummary();
+        $cart = $cartSummary['cart'] ?? [];
+        $cartItemCount = $cartSummary['cartItemCount'] ?? 0;
+        $cartTotal = $cartSummary['cartTotal'] ?? 0.0;
+    }
+    $cart = $cart ?? [];
+    $cartItemCount = collect($cart)->sum('quantity');
+    
+    $cartTotal = 0.0;
+    foreach($cart as $item) {
+        $isBundle = ($item['type'] ?? null) === 'bundle';
+        $bundleData = $item['bundle_data'] ?? null;
+
+        if ($isBundle && $bundleData) {
+            $originalPrice = (float) ($bundleData['bundle_price'] ?? ($bundleData['bundle_total_original'] ?? 0));
+        } else {
+            $variantId = $item['variant_id'] ?? (($item['id'] ?? null) !== ($item['product_id'] ?? null) ? ($item['id'] ?? null) : null);
+            $originalPrice = 0.0;
+            if ($variantId && \Illuminate\Support\Str::isUuid((string)$variantId)) {
+                try {
+                    $variantModel = \App\Models\Frontend\ProductsCatalog\ProductVariant::find($variantId);
+                    if ($variantModel) {
+                        $originalPrice = (float) $variantModel->sell_price;
+                    }
+                } catch (\Throwable $e) {}
+            }
+            if ($originalPrice <= 0.0 && !empty($item['product_id']) && \Illuminate\Support\Str::isUuid((string)$item['product_id'])) {
+                try {
+                    $productModel = \App\Models\Frontend\ProductsCatalog\Product::find($item['product_id']);
+                    if ($productModel) {
+                        $originalPrice = (float) ($productModel->variants->where('status', true)->min('sell_price') ?? 0);
+                    }
+                } catch (\Throwable $e) {}
+            }
+            if ($originalPrice <= 0.0) {
+                $originalPrice = (float) ($item['sell_price'] ?? $item['price'] ?? 0);
+            }
+        }
+        $res = \App\Services\StaticPromoService::calculateItemDiscounts($item, (int) ($item['quantity'] ?? 1), $originalPrice);
+        $cartTotal += $res['promotional_price'] * (int) ($item['quantity'] ?? 1);
+    }
+
+    $cartProductIds = $cartProductIds ?? collect($cart)->pluck('product_id')->filter()->unique()->values()->all();
+    try {
+        $cartCategoryIds = $cartCategoryIds ?? (!empty($cartProductIds) ? \App\Models\Frontend\ProductsCatalog\Product::whereIn('id', $cartProductIds)->pluck('category_id')->filter()->unique()->values()->all() : []);
+    } catch (\Throwable $e) {
+        $cartCategoryIds = [];
+    }
+@endphp
+
+@if(count($cart) === 0)
+    <div class="flex flex-col items-center justify-center h-full text-center space-y-4 py-12">
+        <div class="w-20 h-20 bg-brand-light rounded-full flex items-center justify-center text-brand-gold">
+            <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="6 7h12l-1 12H7L6 7Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 7V5a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div>
+            <h3 class="font-bold text-brand-dark text-lg mb-1">Keranjang Kosong</h3>
+            <p class="text-gray-500 text-sm">Belum ada barang di keranjang Anda. Mulai belanja sekarang!</p>
+        </div>
+        <button
+            @click="isCartOpen = false"
+            class="px-6 py-2.5 bg-brand-dark text-brand-gold rounded-xl font-bold hover:bg-brand-darker transition-colors focus:outline-none"
+        >
+            Belanja Sekarang
+        </button>
+    </div>
+@else
+    <div class="flex-1 min-h-[220px] sm:min-h-[260px] p-4 sm:p-5 md:p-6 flex flex-col gap-4 overflow-y-auto overscroll-contain">
+        @foreach($cart as $item)
+            @php
+                $isBundle = ($item['type'] ?? null) === 'bundle';
+                $bundleData = $item['bundle_data'] ?? null;
+
+                if ($isBundle && $bundleData) {
+                    $originalPrice = (float) ($bundleData['bundle_price'] ?? 0);
+                    $basePrice = $originalPrice; // For bundle, base_price is same as bundle_price (or bundle_total_original if we prefer)
+                } else {
+                    $variantId = $item['variant_id'] ?? (($item['id'] ?? null) !== ($item['product_id'] ?? null) ? ($item['id'] ?? null) : null);
+                    $originalPrice = 0.0;
+                    $basePrice = 0.0;
+                    if ($variantId && \Illuminate\Support\Str::isUuid((string)$variantId)) {
+                        try {
+                            $variantModel = \App\Models\Frontend\ProductsCatalog\ProductVariant::find($variantId);
+                            if ($variantModel) {
+                                $originalPrice = (float) $variantModel->sell_price;
+                                $basePrice = (float) $variantModel->base_price;
+                            }
+                        } catch (\Throwable $e) {}
+                    }
+                    if ($originalPrice <= 0.0 && !empty($item['product_id']) && \Illuminate\Support\Str::isUuid((string)$item['product_id'])) {
+                        try {
+                            $productModel = \App\Models\Frontend\ProductsCatalog\Product::find($item['product_id']);
+                            if ($productModel) {
+                                $minVariant = $productModel->variants->where('status', true)->sortBy('sell_price')->first();
+                                if ($minVariant) {
+                                    $originalPrice = (float) $minVariant->sell_price;
+                                    $basePrice = (float) $minVariant->base_price;
+                                }
+                            }
+                        } catch (\Throwable $e) {}
+                    }
+                    if ($originalPrice <= 0.0) {
+                        $originalPrice = (float) ($item['sell_price'] ?? $item['price'] ?? 0);
+                        $basePrice = $originalPrice;
+                    }
+                }
+                
+                // If basePrice is 0 or less than originalPrice, just fallback to originalPrice
+                if ($basePrice <= 0) {
+                    $basePrice = $originalPrice;
+                }
+                
+                $res = \App\Services\StaticPromoService::calculateItemDiscounts($item, (int) $item['quantity'], $originalPrice);
+                $itemPrice = $res['promotional_price'];
+
+                $hasDefaultDiscount = $basePrice > $originalPrice;
+                $defaultDiscountPct = $hasDefaultDiscount ? round((($basePrice - $originalPrice) / $basePrice) * 100) : 0;
+                
+                $hasStaticPromo = $res['static_discount'] > 0;
+                
+                $strikeMinPrice = $hasDefaultDiscount ? $basePrice : null;
+                $discountBadge = null;
+
+                if ($hasStaticPromo) {
+                    $strikeMinPrice = $hasDefaultDiscount ? $basePrice : $originalPrice;
+                    if ($strikeMinPrice > 0) {
+                        $totalDiscountPct = round((($strikeMinPrice - $itemPrice) / $strikeMinPrice) * 100);
+                        if ($hasDefaultDiscount && $defaultDiscountPct > 0) {
+                            $ppsDiscountPct = round((($originalPrice - $itemPrice) / $originalPrice) * 100);
+                            $discountBadge = $defaultDiscountPct . '% + ' . $ppsDiscountPct . '% OFF';
+                        } else {
+                            $discountBadge = $totalDiscountPct . '% OFF';
+                        }
+                    }
+                } elseif ($hasDefaultDiscount) {
+                    $discountBadge = $defaultDiscountPct . '% OFF';
+                }
+
+                $promoSuggest = null;
+                $currentQty = (int) $item['quantity'];
+                if (!$isBundle) {
+                    $itemVolumeSettings = \App\Models\Frontend\Promo\PriceProductSetting::active()
+                        ->where('type', 2)
+                        ->where(function($q) use ($item) {
+                            $q->where('scope', 1)
+                              ->orWhereHas('products', function($q2) use ($item) {
+                                  $q2->where('products.id', $item['product_id']);
+                              });
+                        })
+                        ->with('volumeTiers')
+                        ->get();
+
+                    foreach ($itemVolumeSettings as $vs) {
+                        $tiers = $vs->volume_tiers ?? [];
+                        if (!empty($tiers) && is_array($tiers)) {
+                            usort($tiers, fn($a, $b) => $a['min_quantity'] <=> $b['min_quantity']);
+                            foreach ($tiers as $tier) {
+                                $minQty = (int) ($tier['min_quantity'] ?? 0);
+                                $discountVal = $tier['discount_value'] ?? 0;
+                                $discountType = $tier['discount_type'] ?? 1;
+                                $discountStr = $discountType == 1 ? $discountVal . '%' : 'Rp ' . number_format((float) $discountVal, 0, ',', '.');
+                                if ($currentQty < $minQty) {
+                                    $neededQty = $minQty - $currentQty;
+                                    $promoSuggest = "Beli {$neededQty} unit lagi untuk dapat diskon {$discountStr}!";
+                                    break;
+                                }
+                            }
+                        }
+                        if ($promoSuggest) break;
+                    }
+                }
+            @endphp
+            <div data-cart-item-id="{{ $item['id'] ?? '' }}" class="flex gap-4 p-4 border border-gray-100 rounded-2xl bg-white shadow-sm">
+                <div class="w-24 h-24 bg-[#FAF8F5] rounded-xl overflow-hidden flex-shrink-0 flex items-center justify-center p-1.5 border border-gray-100">
+                    <img src="{{ $item['image'] ?? asset('images/dummy/header.jpg') }}" alt="{{ $isBundle ? ($bundleData['bundle_name'] ?? 'Bundle') : ($item['name'] ?? 'Produk') }}" loading="lazy" decoding="async" class="max-w-full max-h-full object-contain" />
+                </div>
+                <div class="flex flex-col flex-1">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            @if($isBundle)
+                                <span class="text-[10px] uppercase font-bold tracking-wider text-purple-600 bg-purple-100 px-2 py-0.5 rounded">Bundling Hemat</span>
+                            @elseif(!empty($item['brand']) || !empty($item['brand_name']))
+                                <span class="text-[10px] uppercase font-bold tracking-wider text-gray-400">{{ $item['brand'] ?? ($item['brand_name'] ?? '') }}</span>
+                            @endif
+                            <h4 class="font-semibold text-gray-900 text-sm leading-snug line-clamp-2 mt-0.5">
+                                @if($isBundle)
+                                    {{ $bundleData['bundle_name'] ?? 'Bundle Product' }}
+                                @else
+                                    {{ $item['name'] ?? 'Produk' }}
+                                @endif
+                            </h4>
+                            @if($isBundle && $bundleData)
+                                <div class="mt-1 text-xs text-gray-500 bg-gray-50 px-2 py-1 rounded">
+                                    @foreach(($bundleData['items'] ?? []) as $bundleItem)
+                                        <div class="flex justify-between">
+                                            <span>{{ $bundleItem['product_name'] ?? 'Produk' }} ({{ $bundleItem['quantity'] ?? 1 }}x)</span>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endif
+                            @if(isset($item['color_name']) && $item['color_name'])
+                                <div class="text-xs text-brand-gold-dark mt-1 font-medium">Warna: {{ $item['color_name'] }}</div>
+                            @endif
+                            @if(isset($item['size']) && $item['size'])
+                                <div class="text-xs text-brand-gold-dark mt-1 font-medium">{{ $item['size'] }}</div>
+                            @endif
+                            
+                            @if($promoSuggest)
+                                <div class="mt-2 flex items-center gap-1.5 bg-brand-gold/10 text-brand-gold-dark px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-brand-gold/20">
+                                    <i class="fa-solid fa-gift text-xs text-brand-gold"></i>
+                                    <span>{{ $promoSuggest }}</span>
+                                </div>
+                            @endif
+                        </div>
+                        <button type="button" onclick="removeCartItem(this, '{{ $item['id'] }}')" class="text-gray-400 hover:text-red-500 p-1 focus:outline-none transition-colors" aria-label="Hapus item">
+                            <i class="fa-solid fa-trash-can w-4 h-4"></i>
+                        </button>
+                        @if($isBundle)
+                            <p class="mt-2 rounded-lg bg-brand-light p-2 text-xs text-gray-600">
+                                Simpan <strong>{{ $bundleData['bundle_name'] ?? '' }}</strong> — dapatkan {{ count($bundleData['items'] ?? []) }} produk dalam paket hemat.
+                            </p>
+                        @elseif(!empty($item['item_note']))
+                            <p class="mt-2 rounded-lg bg-brand-light p-2 text-xs text-gray-600">{{ $item['item_note'] }}</p>
+                        @endif
+                    </div>
+                    <div class="mt-auto flex justify-between items-end">
+                    <div class="flex flex-col items-start">
+                        @if($discountBadge)
+                            <div class="flex items-center gap-1.5 mb-0.5">
+                                <span class="text-xs line-through text-gray-400 font-semibold">
+                                    Rp {{ number_format($strikeMinPrice, 0, ',', '.') }}
+                                </span>
+                                <span class="bg-red-50 text-red-600 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full">{{ $discountBadge }}</span>
+                            </div>
+                        @endif
+                        <span class="font-bold text-brand-dark tracking-tight">Rp {{ number_format($itemPrice, 0, ',', '.') }}</span>
+                    </div>
+
+                    <div class="flex items-center gap-3 bg-brand-light px-2 py-1 rounded-lg border border-brand-muted">
+                        <button
+                            type="button"
+                            onclick="updateCartQuantity(this, -1)"
+                            data-cart-id="{{ $item['id'] }}"
+                            class="text-gray-500 hover:text-brand-gold w-5 h-5 flex items-center justify-center font-medium focus:outline-none"
+                            aria-label="Kurangi jumlah"
+                        >-</button>
+
+                        <span class="cart-item-quantity text-sm font-semibold text-brand-darker">{{ $item['quantity'] }}</span>
+
+                        <button
+                            type="button"
+                            onclick="updateCartQuantity(this, 1)"
+                            data-cart-id="{{ $item['id'] }}"
+                            class="text-gray-500 hover:text-brand-gold w-5 h-5 flex items-center justify-center font-medium focus:outline-none"
+                            aria-label="Tambah jumlah"
+                        >+</button>
+                    </div>
+                    </div>
+                </div>
+            </div>
+        @endforeach
+    </div>
+
+    <div id="cart-footer" class="shrink-0 p-4 sm:p-5 md:p-6 bg-brand-light border-t border-brand-muted space-y-3.5" data-product-ids='@json($cartProductIds ?? [])' data-category-ids='@json($cartCategoryIds ?? [])' data-cart-total="{{ $cartTotal ?? 0 }}">
+        <div class="space-y-2 pt-1">
+            <div class="flex justify-between text-sm text-gray-500">
+                <span>Subtotal</span>
+                <span id="cart-drawer-subtotal" class="font-semibold text-gray-800">Rp {{ number_format($cartTotal, 0, ',', '.') }}</span>
+            </div>
+            <div class="flex justify-between text-base md:text-lg font-bold text-brand-darker border-t border-brand-muted pt-3 mt-1">
+                <span>Total</span>
+                <span id="cart-total-with-discount" class="text-brand-dark text-xl md:text-2xl tracking-tight">Rp {{ number_format($cartTotal, 0, ',', '.') }}</span>
+            </div>
+        </div>
+
+        <button
+            @click="isCartOpen = false"
+            onclick="window.location.href='{{ route('checkout') }}'"
+            class="w-full py-4 text-center rounded-xl font-bold bg-brand-dark hover:bg-brand-darker text-brand-gold transition-transform active:scale-[0.98] shadow-lg shadow-brand-dark/20 mt-2 flex justify-center items-center gap-2 focus:outline-none"
+        >
+            Checkout Sekarang
+            <i class="fa-solid fa-cart-shopping w-5 h-5"></i>
+        </button>
+
+        <p class="text-center text-xs text-gray-400">Pajak dan ongkos kirim dihitung saat checkout.</p>
+    </div>
+@endif
