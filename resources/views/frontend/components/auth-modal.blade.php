@@ -40,7 +40,7 @@
                 toastMessage: '', 
                 toastType: 'success', 
                 isSubmitting: false,
-                errorMessage: '',
+                errorMessage: @js(session('error', '')),
                 unverifiedEmail: '{{ session('unverified_email', '') }}',
                 resendSuccessMessage: '',
                 isResendingVerification: false,
