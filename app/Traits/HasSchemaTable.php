@@ -27,7 +27,7 @@ trait HasSchemaTable
         'App\Models\Frontend\Brand' => 'finish_goods',
         'App\Models\Frontend\Category' => 'finish_goods',
         'App\Models\Frontend\Review' => 'finish_goods',
-        'App\Models\Reff' => 'finish_goods',
+        'App\Models\Reff' => 'public',
 
         // Order & Finance domain
         'App\Models\Frontend\Order\\' => 'sales',
