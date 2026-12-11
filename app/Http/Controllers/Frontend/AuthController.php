@@ -26,31 +26,35 @@ class AuthController extends Controller
                 'password' => 'required|string',
             ]);
         } catch (ValidationException $e) {
-            if ($request->expectsJson() || $request->is('login')) {
+            if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Email atau password tidak valid'
                 ], 422);
             }
-            throw $e;
+            return redirect()->route('home')
+                ->with('show_login', true)
+                ->with('error', 'Email atau password tidak valid');
         }
 
         $email = (string) $request->input('email');
         $user = User::query()->where('email', $email)->first();
 
         if (!$user || !Hash::check($request->password, $user->password ?? '')) {
-            if ($request->expectsJson() || $request->is('login')) {
+            if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Email atau password tidak valid'
                 ], 422);
             }
-            return redirect()->route('home')->with('show_login', true);
+            return redirect()->route('home')
+                ->with('show_login', true)
+                ->with('error', 'Email atau password tidak valid');
         }
 
         $isVerified = ($user->email_verified == true) || !is_null($user->email_verified_at);
         if (!$isVerified) {
-            if ($request->expectsJson() || $request->is('login')) {
+            if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
                     'is_unverified' => true,
@@ -132,7 +136,7 @@ class AuthController extends Controller
         $this->deviceSessions->register($request, $user, $email);
         $revokedCount = $this->deviceSessions->enforceLimit($user, $email, $this->deviceSessions->deviceId($request));
 
-        if ($request->expectsJson() || $request->is('login')) {
+        if ($request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'success' => true,
                 'user' => session()->get('user'),
