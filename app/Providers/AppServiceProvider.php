@@ -45,8 +45,8 @@ namespace App\Providers {
                 request()->server('HTTP_X_FORWARDED_PROTO') === 'https'
                 || request()->header('X-Forwarded-Proto') === 'https'
                 || request()->isSecure()
-                || !app()->environment('local')
-                || env('FORCE_HTTPS', false)
+                || str_starts_with((string) config('app.url', ''), 'https://')
+                || filter_var(env('FORCE_HTTPS', false), FILTER_VALIDATE_BOOLEAN)
             ) {
                 \Illuminate\Support\Facades\URL::forceScheme('https');
             }
