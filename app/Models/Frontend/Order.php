@@ -100,8 +100,8 @@ class Order extends Model
     public static function generateOrderNumber($date = null): string
     {
         $dateObj = $date ? \Illuminate\Support\Carbon::parse($date) : now();
-        $year2Digit = $dateObj->format('y');
-        $prefix = 'IMG' . $year2Digit;
+        $yearMonth = $dateObj->format('ym');
+        $prefix = 'IMG' . $yearMonth;
 
         if (\Illuminate\Support\Facades\DB::getDriverName() === 'pgsql') {
             $maxSeq = static::withoutGlobalScopes()
