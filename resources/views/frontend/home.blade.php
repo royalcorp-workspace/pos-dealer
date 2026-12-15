@@ -699,7 +699,7 @@
                     @foreach($brands as $brand)
                         <a href="{{ route('brands.show', $brand->slug) }}" class="block shrink-0 transition-transform duration-300 hover:scale-105" title="{{ $brand->name }}">
                             @if($brand->logo)
-                                <img src="{{ cms_asset($brand->logo) }}" alt="{{ $brand->name }}" class="h-9 sm:h-12 w-auto object-contain grayscale opacity-60 hover:grayscale-0 hover:opacity-100 transition-all duration-300 drop-shadow-sm hover:drop-shadow-md">
+                                <img src="{{ cms_asset($brand->logo) }}" alt="{{ $brand->name }}" class="h-9 sm:h-12 w-auto object-contain transition-all duration-300 drop-shadow-sm hover:drop-shadow-md">
                             @else
                                 <div class="h-9 sm:h-12 px-4 rounded-xl border border-gray-200 flex items-center justify-center bg-gray-50 transition-colors hover:border-brand-gold hover:bg-brand-light/30">
                                     <span class="font-serif font-bold text-xs text-gray-700 hover:text-brand-dark">{{ $brand->name }}</span>
@@ -984,13 +984,53 @@
             @endif
         </div>
     </section>
-    @php $htmlBlocks['rekomendasi'] = ob_get_clean(); @endphp
+    @php $htmlBlocks['rekomendasi'] = ob_get_clean(); ob_start(); @endphp
+    <!-- New Arrival (Produk Terbaru) -->
+    @if(isset($newArrivals) && $newArrivals->isNotEmpty())
+    <section class="py-9 lg:py-12 bg-white border-t border-brand-muted/50 font-sans">
+        <div class="container mx-auto px-4 sm:px-6">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 border-b border-brand-muted/40 pb-5">
+                <div class="space-y-1.5">
+                    <div class="inline-flex items-center gap-2 text-xs uppercase tracking-[0.25em] font-bold text-brand-gold-dark">
+                        <span class="w-5 h-px bg-brand-gold-dark/60"></span>
+                        <span>{{ __('Koleksi Terbaru') }}</span>
+                    </div>
+                    <h2 class="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-brand-dark tracking-tight font-serif leading-[1.15]">
+                        {{ $sectionTitles['new_arrival'] ?? __('Produk Terbaru') }}
+                    </h2>
+                </div>
+                <a href="{{ route('products.index', ['sort' => 'newest']) }}" class="font-bold text-brand-dark hover:text-brand-gold-dark transition-colors flex items-center gap-1 group text-sm shrink-0">
+                    {{ __('Lihat Semua') }} <i class="fa-solid fa-chevron-right w-4 h-4 group-hover:translate-x-1 transition-transform"></i>
+                </a>
+            </div>
+
+            @php
+                $newCount = count($newArrivals);
+                $newGridCols = match (true) {
+                    $newCount === 1 => 'grid-cols-1 max-w-md mx-auto',
+                    $newCount === 2 => 'grid-cols-2 max-w-2xl mx-auto',
+                    $newCount === 3 => 'grid-cols-1 sm:grid-cols-3 lg:grid-cols-3 max-w-5xl mx-auto',
+                    $newCount === 6 => 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6',
+                    default => 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5',
+                };
+            @endphp
+            <div class="grid {{ $newGridCols }} gap-3 sm:gap-4 lg:gap-5">
+                @foreach($newArrivals as $product)
+                    <div class="flex flex-col h-full {{ ($newCount % 2 !== 0 && $loop->last) ? 'col-span-2 sm:col-span-1' : '' }}">
+                        @include('frontend.components.product-card-dynamic', ['product' => $product])
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </section>
+    @endif
+    @php $htmlBlocks['new_arrival'] = ob_get_clean(); @endphp
     <!-- Dynamic Section Renderer -->
     @php
         $hiddenKeys = $hiddenSectionKeys ?? [];
         $sectionMap = isset($homepageSections) ? $homepageSections->keyBy('section_key') : collect();
         $orderedKeys = isset($homepageSections) ? $homepageSections->pluck('section_key')->toArray() : [];
-        $defaultKeys = ['kategori', 'best_seller', 'pilihan_brand', 'promo_brand', 'spesial', 'bundling', 'rekomendasi'];
+        $defaultKeys = ['kategori', 'best_seller', 'new_arrival', 'pilihan_brand', 'promo_brand', 'spesial', 'bundling', 'rekomendasi'];
         $defaultKeys = array_filter($defaultKeys, function($k) use ($hiddenKeys) {
             return !in_array(strtolower($k), $hiddenKeys);
         });
@@ -1036,6 +1076,75 @@
         @elseif((str_contains($lowerKey, 'rekomendasi') || str_contains($lowerKey, 'recommend')) && isset($htmlBlocks['rekomendasi']))
             <div class="{{ $platformClass }}">{!! $htmlBlocks['rekomendasi'] !!}</div>
             @php unset($htmlBlocks['rekomendasi']); @endphp
+        @elseif((str_contains($lowerKey, 'new_arrival') || str_contains($lowerKey, 'produk_terbaru')) && isset($htmlBlocks['new_arrival']))
+            <div class="{{ $platformClass }}">{!! $htmlBlocks['new_arrival'] !!}</div>
+            @php unset($htmlBlocks['new_arrival']); @endphp
+        @elseif(isset($customSectionsData[$sectionKey]))
+            @php
+                $customSec = $customSectionsData[$sectionKey];
+                $cProducts = $customSec['products'] ?? collect();
+                $cCategories = $customSec['categories'] ?? collect();
+                $cBrands = $customSec['brands'] ?? collect();
+                $hasCustomContent = $cProducts->isNotEmpty() || $cCategories->isNotEmpty() || $cBrands->isNotEmpty();
+            @endphp
+            @if($hasCustomContent)
+                <div class="{{ $platformClass }}">
+                    <section class="py-9 lg:py-12 bg-white border-t border-brand-muted/50 font-sans">
+                        <div class="container mx-auto px-4 sm:px-6">
+                            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 border-b border-brand-muted/40 pb-5">
+                                <div class="space-y-1.5">
+                                    <h2 class="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-brand-dark tracking-tight font-serif leading-[1.15]">
+                                        {{ $customSec['title'] }}
+                                    </h2>
+                                    @if(!empty($customSec['note']))
+                                        <p class="text-sm text-gray-500">{{ $customSec['note'] }}</p>
+                                    @endif
+                                </div>
+                            </div>
+
+                            @if($cProducts->isNotEmpty())
+                                @php
+                                    $cCount = $cProducts->count();
+                                    $cGridCols = match (true) {
+                                        $cCount === 1 => 'grid-cols-1 max-w-md mx-auto',
+                                        $cCount === 2 => 'grid-cols-2 max-w-2xl mx-auto',
+                                        $cCount === 3 => 'grid-cols-1 sm:grid-cols-3 lg:grid-cols-3 max-w-5xl mx-auto',
+                                        $cCount === 6 => 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6',
+                                        default => 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5',
+                                    };
+                                @endphp
+                                <div class="grid {{ $cGridCols }} gap-3 sm:gap-4 lg:gap-5">
+                                    @foreach($cProducts as $product)
+                                        <div class="flex flex-col h-full {{ ($cCount % 2 !== 0 && $loop->last) ? 'col-span-2 sm:col-span-1' : '' }}">
+                                            @include('frontend.components.product-card-dynamic', ['product' => $product])
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endif
+
+                            @if($cCategories->isNotEmpty())
+                                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 {{ $cProducts->isNotEmpty() ? 'mt-8' : '' }}">
+                                    @foreach($cCategories as $cat)
+                                        <a href="{{ route('products.index', ['category' => $cat->slug]) }}" class="p-4 rounded-2xl border border-gray-200 hover:border-brand-gold bg-[#faf9f6] hover:shadow-md transition-all text-center font-bold text-brand-dark text-sm">
+                                            {{ $cat->name }}
+                                        </a>
+                                    @endforeach
+                                </div>
+                            @endif
+
+                            @if($cBrands->isNotEmpty())
+                                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 {{ ($cProducts->isNotEmpty() || $cCategories->isNotEmpty()) ? 'mt-8' : '' }}">
+                                    @foreach($cBrands as $brand)
+                                        <a href="{{ route('brands.show', $brand->slug) }}" class="p-4 rounded-2xl border border-gray-200 hover:border-brand-gold bg-[#faf9f6] hover:shadow-md transition-all text-center font-bold text-brand-dark text-sm">
+                                            {{ $brand->name }}
+                                        </a>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
+                    </section>
+                </div>
+            @endif
         @endif
     @endforeach
 

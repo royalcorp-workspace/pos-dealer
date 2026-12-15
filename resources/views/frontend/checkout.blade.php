@@ -792,7 +792,7 @@
             
             <!-- Sticky Right Sidebar: Ringkasan Pembayaran -->
             <div class="lg:col-span-1">
-                <div class="bg-white border border-brand-muted/80 rounded-2xl p-6 shadow-sm sticky top-6">
+                <div class="bg-white border border-brand-muted/80 rounded-2xl p-6 shadow-sm lg:sticky lg:top-24">
                     <input type="hidden" id="checkout-subtotal" data-value="{{ $originalCartTotal }}">
                     <input type="hidden" id="checkout-promo-discount" data-value="{{ $totalPercentDiscount + $totalNominalDiscount }}">
                     <input type="hidden" id="checkout-shipping-cost" data-value="{{ $form['shipping_cost'] ?? 0 }}">
@@ -858,7 +858,6 @@
                             <i class="fa-solid fa-ticket text-amber-600 mt-0.5 shrink-0"></i>
                             <p class="leading-relaxed">Voucher diskon & gratis ongkir dapat Anda pilih dan terapkan pada <strong>halaman pembayaran</strong>.</p>
                         </div>
-                    </div>
                     </div>
                     
                     <button type="submit" {{ count($cart) === 0 ? 'disabled' : '' }} class="w-full py-4 bg-brand-dark hover:bg-brand-darker text-brand-gold hover:text-white rounded-xl font-bold text-sm tracking-wide uppercase transition-all duration-200 shadow-md hover:shadow-lg flex justify-center items-center gap-2.5 group disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
