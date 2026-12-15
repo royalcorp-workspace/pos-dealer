@@ -17,6 +17,23 @@ use Illuminate\Http\Request;
 
 class HomeController extends Controller
 {
+    /**
+     * Exclude products flagged as New Arrival or Best Seller (column or tag) from recommendation queries.
+     */
+    private function excludeNewAndBestSeller($query)
+    {
+        return $query
+            ->where(function ($q) {
+                $q->where('is_new', false)->orWhereNull('is_new');
+            })
+            ->where(function ($q) {
+                $q->where('best_seller', false)->orWhereNull('best_seller');
+            })
+            ->whereDoesntHave('tags', function ($tq) {
+                $tq->whereRaw("UPPER(TRIM(name)) IN ('NEW ARRIVAL', 'NEW ARRIVALS', 'BEST SELLER', 'BEST SELLERS', 'BESTSELLER')");
+            });
+    }
+
     public function index()
     {
         $homepageSections = HomepageSection::where('is_visible', true)
@@ -56,6 +73,46 @@ class HomeController extends Controller
                 ->get();
         }
 
+        // 1b. New Arrivals (Produk Terbaru): check if specific products are selected in homepage section
+        $newArrivalSection = $homepageSections->first(function ($s) {
+            return in_array($s->section_key, ['new_arrival', 'new_arrivals'])
+                || str_contains(strtolower($s->section_key), 'new_arrival');
+        });
+        $newArrivalMeta = $newArrivalSection && is_array($newArrivalSection->meta)
+            ? $newArrivalSection->meta
+            : (is_string($newArrivalSection?->meta) ? json_decode($newArrivalSection->meta, true) : []);
+        $selectedNewArrivalIds = $newArrivalMeta['selected_products'] ?? [];
+
+        if (!empty($selectedNewArrivalIds) && is_array($selectedNewArrivalIds)) {
+            $newArrivals = Product::where('deleted', false)
+                ->where(function ($q) {
+                    $q->where('is_new', true)
+                      ->orWhereHas('tags', fn($tq) => $tq->whereRaw("UPPER(TRIM(name)) IN ('NEW ARRIVAL', 'NEW ARRIVALS')"));
+                })
+                ->whereIn('id', $selectedNewArrivalIds)
+                ->with(['brand', 'category', 'images', 'variants', 'tags'])
+                ->get()
+                ->sortBy(function($p) use ($selectedNewArrivalIds) {
+                    return array_search($p->id, $selectedNewArrivalIds);
+                })
+                ->take(10)
+                ->values();
+        } else {
+            $newArrivals = Product::where('deleted', false)
+                ->where(function ($q) {
+                    $q->where('is_new', true)
+                      ->orWhereHas('tags', fn($tq) => $tq->whereRaw("UPPER(TRIM(name)) IN ('NEW ARRIVAL', 'NEW ARRIVALS')"));
+                })
+                ->where(function ($q) {
+                    $q->where('is_bundle', false)
+                      ->orWhereNull('is_bundle');
+                })
+                ->with(['brand', 'category', 'images', 'variants', 'tags'])
+                ->orderByDesc('created_at')
+                ->take(10)
+                ->get();
+        }
+
         // 2. Recommendations: check if specific products are selected in homepage section
         $rekomendasiSection = $homepageSections->first(function ($s) {
             return in_array($s->section_key, ['rekomendasi', 'recommended'])
@@ -68,8 +125,9 @@ class HomeController extends Controller
         $selectedRekomendasiIds = $rekomendasiMeta['selected_products'] ?? [];
 
         if (!empty($selectedRekomendasiIds) && is_array($selectedRekomendasiIds)) {
-            $allRecommended = Product::where('deleted', false)
-                ->whereIn('id', $selectedRekomendasiIds)
+            $allRecommended = $this->excludeNewAndBestSeller(
+                Product::where('deleted', false)->whereIn('id', $selectedRekomendasiIds)
+            )
                 ->with(['brand', 'category', 'images', 'variants', 'tags'])
                 ->get()
                 ->sortBy(function($p) use ($selectedRekomendasiIds) {
@@ -79,22 +137,25 @@ class HomeController extends Controller
             $recommendedTotal = $allRecommended->count();
             $recommended = $allRecommended->take(10);
         } else {
-            $recommended = Product::where('deleted', false)
-                ->where(function ($q) {
-                    $q->where('is_bundle', false)
-                      ->orWhereNull('is_bundle');
-                })
-                ->whereNotIn('id', $bestsellers->pluck('id'))
+            $recommended = $this->excludeNewAndBestSeller(
+                Product::where('deleted', false)
+                    ->where(function ($q) {
+                        $q->where('is_bundle', false)
+                          ->orWhereNull('is_bundle');
+                    })
+                    ->whereNotIn('id', $bestsellers->pluck('id'))
+            )
                 ->with(['brand', 'category', 'images', 'variants', 'tags'])
                 ->take(10)
                 ->get();
 
-            $recommendedTotal = Product::where('deleted', false)
-                ->where(function ($q) {
-                    $q->where('is_bundle', false)
-                      ->orWhereNull('is_bundle');
-                })
-                ->count();
+            $recommendedTotal = $this->excludeNewAndBestSeller(
+                Product::where('deleted', false)
+                    ->where(function ($q) {
+                        $q->where('is_bundle', false)
+                          ->orWhereNull('is_bundle');
+                    })
+            )->count();
         }
 
         $specialSection = HomepageSection::where('section_key', 'like', '%spesial%')
@@ -294,8 +355,61 @@ class HomeController extends Controller
 
         $sectionTitles = $homepageSections->pluck('title', 'section_key')->toArray();
 
+        // 6. Dynamic Custom Sections added via Master Homepages in CMS
+        $customSectionsData = [];
+        foreach ($homepageSections as $sec) {
+            $k = strtolower((string) $sec->section_key);
+            $isBuiltIn = $k === 'hero'
+                || str_contains($k, 'kategori') || str_contains($k, 'category')
+                || str_contains($k, 'pilihan') || str_contains($k, 'brand') || str_contains($k, 'merek')
+                || str_contains($k, 'promo')
+                || str_contains($k, 'best')
+                || str_contains($k, 'spesial') || str_contains($k, 'special') || str_contains($k, 'sorotan')
+                || str_contains($k, 'bundl') || str_contains($k, 'paket')
+                || str_contains($k, 'rekomendasi') || str_contains($k, 'recommend')
+                || str_contains($k, 'new_arrival') || str_contains($k, 'produk_terbaru');
+
+            if ($isBuiltIn) {
+                continue;
+            }
+
+            $sMeta = is_array($sec->meta) ? $sec->meta : (is_string($sec->meta) ? json_decode($sec->meta, true) : []);
+            $selProds = (array) ($sMeta['selected_products'] ?? []);
+            $selCats = (array) ($sMeta['selected_categories'] ?? []);
+            $selBrands = (array) ($sMeta['selected_brands'] ?? []);
+
+            $secProducts = !empty($selProds)
+                ? Product::where('deleted', false)->whereIn('id', $selProds)
+                    ->with(['brand', 'category', 'images', 'variants', 'tags'])
+                    ->get()
+                    ->sortBy(fn($p) => array_search($p->id, $selProds))
+                    ->values()
+                : collect();
+
+            $secCategories = !empty($selCats)
+                ? Category::where('deleted', false)->whereIn('id', $selCats)->get()
+                    ->sortBy(fn($c) => array_search($c->id, $selCats))
+                    ->values()
+                : collect();
+
+            $secBrands = !empty($selBrands)
+                ? Brand::where('deleted', false)->whereIn('id', $selBrands)->get()
+                    ->sortBy(fn($b) => array_search($b->id, $selBrands))
+                    ->values()
+                : collect();
+
+            $customSectionsData[$sec->section_key] = [
+                'title' => $sec->title,
+                'note' => $sMeta['custom_note'] ?? null,
+                'products' => $secProducts,
+                'categories' => $secCategories,
+                'brands' => $secBrands,
+            ];
+        }
+
         return view('frontend.home', compact(
             'bestsellers',
+            'newArrivals',
             'recommended',
             'recommendedTotal',
             'featured',
@@ -307,7 +421,8 @@ class HomeController extends Controller
             'hiddenSectionKeys',
             'eventPopups',
             'notifications',
-            'bundles'
+            'bundles',
+            'customSectionsData'
         ));
     }
 
@@ -320,13 +435,14 @@ class HomeController extends Controller
             ->take(10)
             ->get();
 
-        $recommended = Product::where('deleted', false)
-            ->whereNotIn('id', $bestsellers->pluck('id'))
+        $recommended = $this->excludeNewAndBestSeller(
+            Product::where('deleted', false)->whereNotIn('id', $bestsellers->pluck('id'))
+        )
             ->with(['brand', 'category', 'images', 'variants', 'tags'])
             ->take(10)
             ->get();
 
-        $recommendedTotal = Product::where('deleted', false)->count();
+        $recommendedTotal = $this->excludeNewAndBestSeller(Product::where('deleted', false))->count();
 
         $specialSection = HomepageSection::where('section_key', 'like', '%spesial%')
             ->orWhere('section_key', 'like', '%special%')
@@ -469,13 +585,14 @@ class HomeController extends Controller
             ->take(10)
             ->get();
 
-        $recommended = Product::where('deleted', false)
-            ->whereNotIn('id', $bestsellers->pluck('id'))
+        $recommended = $this->excludeNewAndBestSeller(
+            Product::where('deleted', false)->whereNotIn('id', $bestsellers->pluck('id'))
+        )
             ->with(['brand', 'category', 'images', 'variants', 'tags'])
             ->take(10)
             ->get();
 
-        $recommendedTotal = Product::where('deleted', false)->count();
+        $recommendedTotal = $this->excludeNewAndBestSeller(Product::where('deleted', false))->count();
 
         $specialSection = HomepageSection::where('section_key', 'like', '%spesial%')
             ->orWhere('section_key', 'like', '%special%')
@@ -618,13 +735,14 @@ class HomeController extends Controller
             ->take(10)
             ->get();
 
-        $recommended = Product::where('deleted', false)
-            ->whereNotIn('id', $bestsellers->pluck('id'))
+        $recommended = $this->excludeNewAndBestSeller(
+            Product::where('deleted', false)->whereNotIn('id', $bestsellers->pluck('id'))
+        )
             ->with(['brand', 'category', 'images', 'variants', 'tags'])
             ->take(10)
             ->get();
 
-        $recommendedTotal = Product::where('deleted', false)->count();
+        $recommendedTotal = $this->excludeNewAndBestSeller(Product::where('deleted', false))->count();
 
         $specialSection = HomepageSection::where('section_key', 'like', '%spesial%')
             ->orWhere('section_key', 'like', '%special%')
@@ -767,13 +885,14 @@ class HomeController extends Controller
             ->take(10)
             ->get();
 
-        $recommended = Product::where('deleted', false)
-            ->whereNotIn('id', $bestsellers->pluck('id'))
+        $recommended = $this->excludeNewAndBestSeller(
+            Product::where('deleted', false)->whereNotIn('id', $bestsellers->pluck('id'))
+        )
             ->with(['brand', 'category', 'images', 'variants', 'tags'])
             ->take(10)
             ->get();
 
-        $recommendedTotal = Product::where('deleted', false)->count();
+        $recommendedTotal = $this->excludeNewAndBestSeller(Product::where('deleted', false))->count();
 
         $specialSection = HomepageSection::where('section_key', 'like', '%spesial%')
             ->orWhere('section_key', 'like', '%special%')
@@ -927,8 +1046,9 @@ class HomeController extends Controller
         $selectedRekomendasiIds = $rekomendasiMeta['selected_products'] ?? [];
 
         if (!empty($selectedRekomendasiIds) && is_array($selectedRekomendasiIds)) {
-            $products = Product::where('deleted', false)
-                ->whereIn('id', $selectedRekomendasiIds)
+            $products = $this->excludeNewAndBestSeller(
+                Product::where('deleted', false)->whereIn('id', $selectedRekomendasiIds)
+            )
                 ->with(['brand', 'category', 'images', 'variants', 'tags'])
                 ->get()
                 ->sortBy(function($p) use ($selectedRekomendasiIds) {
@@ -937,11 +1057,13 @@ class HomeController extends Controller
                 ->slice($offset, $limit)
                 ->values();
         } else {
-            $query = Product::where('deleted', false)
-                ->where(function ($q) {
-                    $q->where('is_bundle', false)
-                      ->orWhereNull('is_bundle');
-                });
+            $query = $this->excludeNewAndBestSeller(
+                Product::where('deleted', false)
+                    ->where(function ($q) {
+                        $q->where('is_bundle', false)
+                          ->orWhereNull('is_bundle');
+                    })
+            );
 
             if ($request->query('sort')) {
                 $query->orderByRaw($this->getSortExpression($request->query('sort')));
