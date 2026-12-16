@@ -1061,13 +1061,13 @@
         @elseif((str_contains($lowerKey, 'pilihan') || str_contains($lowerKey, 'brand') || str_contains($lowerKey, 'merek')) && isset($htmlBlocks['pilihan_brand']))
             <div class="{{ $platformClass }}">{!! $htmlBlocks['pilihan_brand'] !!}</div>
             @php unset($htmlBlocks['pilihan_brand']); @endphp
-        @elseif(str_contains($lowerKey, 'promo') && isset($htmlBlocks['promo_brand']))
+        @elseif(str_contains($lowerKey, 'promo_brand') && isset($htmlBlocks['promo_brand']))
             <div class="{{ $platformClass }}">{!! $htmlBlocks['promo_brand'] !!}</div>
             @php unset($htmlBlocks['promo_brand']); @endphp
         @elseif(str_contains($lowerKey, 'best') && isset($htmlBlocks['best_seller']))
             <div class="{{ $platformClass }}">{!! $htmlBlocks['best_seller'] !!}</div>
             @php unset($htmlBlocks['best_seller']); @endphp
-        @elseif((str_contains($lowerKey, 'spesial') || str_contains($lowerKey, 'special') || str_contains($lowerKey, 'sorotan')) && isset($htmlBlocks['spesial']))
+        @elseif(($lowerKey === 'spesial' || str_contains($lowerKey, 'sorotan')) && isset($htmlBlocks['spesial']))
             <div class="{{ $platformClass }}">{!! $htmlBlocks['spesial'] !!}</div>
             @php unset($htmlBlocks['spesial']); @endphp
         @elseif((str_contains($lowerKey, 'bundl') || str_contains($lowerKey, 'paket')) && isset($htmlBlocks['bundling']))

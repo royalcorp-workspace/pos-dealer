@@ -362,9 +362,9 @@ class HomeController extends Controller
             $isBuiltIn = $k === 'hero'
                 || str_contains($k, 'kategori') || str_contains($k, 'category')
                 || str_contains($k, 'pilihan') || str_contains($k, 'brand') || str_contains($k, 'merek')
-                || str_contains($k, 'promo')
+                || str_contains($k, 'promo_brand')
                 || str_contains($k, 'best')
-                || str_contains($k, 'spesial') || str_contains($k, 'special') || str_contains($k, 'sorotan')
+                || $k === 'spesial' || str_contains($k, 'sorotan')
                 || str_contains($k, 'bundl') || str_contains($k, 'paket')
                 || str_contains($k, 'rekomendasi') || str_contains($k, 'recommend')
                 || str_contains($k, 'new_arrival') || str_contains($k, 'produk_terbaru');
@@ -385,6 +385,40 @@ class HomeController extends Controller
                     ->sortBy(fn($p) => array_search($p->id, $selProds))
                     ->values()
                 : collect();
+
+            // Auto-fallback untuk special_promo jika belum ada produk dipilih manual di CMS
+            if ($secProducts->isEmpty() && empty($selCats) && empty($selBrands) && str_contains($k, 'special_promo')) {
+                $basePromoQuery = Product::where('deleted', false)
+                    ->where(function ($q) {
+                        $q->where('is_bundle', false)->orWhereNull('is_bundle');
+                    })
+                    ->whereHas('variants', function ($vq) {
+                        $vq->where('deleted', false)
+                            ->where('status', true)
+                            ->where('sell_price', '>', 0);
+                    });
+
+                $secProducts = (clone $basePromoQuery)
+                    ->whereHas('variants', function ($vq) {
+                        $vq->where('deleted', false)
+                            ->where('status', true)
+                            ->where('sell_price', '>', 0)
+                            ->where('base_price', '>', 0)
+                            ->whereColumn('sell_price', '<', 'base_price');
+                    })
+                    ->with(['brand', 'category', 'images', 'variants', 'tags'])
+                    ->orderByDesc('updated_at')
+                    ->take(10)
+                    ->get();
+
+                if ($secProducts->isEmpty()) {
+                    $secProducts = $basePromoQuery
+                        ->with(['brand', 'category', 'images', 'variants', 'tags'])
+                        ->orderByDesc('updated_at')
+                        ->take(10)
+                        ->get();
+                }
+            }
 
             $secCategories = !empty($selCats)
                 ? Category::where('deleted', false)->whereIn('id', $selCats)->get()
