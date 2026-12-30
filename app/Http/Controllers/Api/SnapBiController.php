@@ -242,10 +242,10 @@ class SnapBiController extends Controller
             }
         }
 
-        $paidValue = (string) ($request->input('totalAmount.value') ?? $request->input('paidAmount.value') ?? '');
-        $paidCurrency = (string) ($request->input('totalAmount.currency') ?? $request->input('paidAmount.currency') ?? '');
+        $paidValue = (string) ($request->input('paidAmount.value') ?? $request->input('totalAmount.value') ?? '');
+        $paidCurrency = (string) ($request->input('paidAmount.currency') ?? $request->input('totalAmount.currency') ?? '');
         if ($paidValue === '' || $paidCurrency === '') {
-            return $this->errorResponse('4002502', 'Missing Mandatory Field totalAmount', 400);
+            return $this->errorResponse('4002502', 'Missing Mandatory Field paidAmount', 400);
         }
 
         $virtualAccountNo = (string) $request->input('virtualAccountNo');
@@ -280,7 +280,7 @@ class SnapBiController extends Controller
             if ($cleanVa !== '') {
                 $orderMeta['va_number'] = $cleanVa;
             }
-            $reqId = $request->input('paymentRequestId') ?? ($request->input('inquiryRequestId') ?? $request->input('trx_id'));
+            $reqId = $request->input('trxId') ?? $request->input('paymentRequestId') ?? $request->input('inquiryRequestId') ?? $request->input('trx_id');
             if (!empty($reqId)) {
                 $orderMeta['trx_id'] = $reqId;
                 $orderMeta['reference'] = $reqId;
@@ -344,10 +344,10 @@ class SnapBiController extends Controller
                         ],
                     ],
                 ],
-                'additionalInfo' => [
-                    'reconcileId' => $reconcileId,
-                    'reconcileDatetime' => $reconcileDatetime,
-                ],
+            ],
+            'additionalInfo' => [
+                'reconcileId' => $reconcileId,
+                'reconcileDatetime' => $reconcileDatetime,
             ],
         ];
 

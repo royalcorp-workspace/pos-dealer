@@ -163,25 +163,29 @@ class SnapBiWebhookTest extends TestCase
             'partnerServiceId' => ' Espay',
             'customerNo' => 'SGWROYALCORP',
             'virtualAccountNo' => $order->order_number,
+            'trxId' => 'TRX-WRONG-1',
             'paymentRequestId' => 'PAY-WRONG',
+            'paidAmount' => ['value' => '1000.00', 'currency' => 'IDR'],
             'totalAmount' => ['value' => '1000.00', 'currency' => 'IDR'],
             'trxDateTime' => now()->toIso8601String(),
-            'additionalInfo' => ['transactionStatus' => '00'],
+            'additionalInfo' => ['transactionStatus' => 'S'],
         ];
         $this->postJson('/v1.0/transfer-va/payment', $wrongPay, $this->snapHeaders('/v1.0/transfer-va/payment', $wrongPay))
             ->assertStatus(404)
             ->assertJson(['responseCode' => '4042513'])
             ->assertJsonMissingPath('virtualAccountData');
 
-        // 3. Payment with exact amount -> 2002500 + totalAmount + billDetails + reconcileId/Datetime
+        // 3. Payment with exact amount -> 2002500 + totalAmount + billDetails + top-level additionalInfo
         $validPay = [
             'partnerServiceId' => ' Espay',
             'customerNo' => 'SGWROYALCORP',
             'virtualAccountNo' => $order->order_number,
+            'trxId' => 'TRX-OK-' . Str::random(4),
             'paymentRequestId' => 'PAY-OK-' . Str::random(4),
+            'paidAmount' => ['value' => '1463000.00', 'currency' => 'IDR'],
             'totalAmount' => ['value' => '1463000.00', 'currency' => 'IDR'],
             'trxDateTime' => now()->toIso8601String(),
-            'additionalInfo' => ['transactionStatus' => '00'],
+            'additionalInfo' => ['transactionStatus' => 'S'],
         ];
         $this->postJson('/v1.0/transfer-va/payment', $validPay, $this->snapHeaders('/v1.0/transfer-va/payment', $validPay))
             ->assertStatus(200)
@@ -190,9 +194,10 @@ class SnapBiWebhookTest extends TestCase
                 'virtualAccountData' => [
                     'totalAmount' => ['value', 'currency'],
                     'billDetails' => [['billDescription' => ['english', 'indonesia']]],
-                    'additionalInfo' => ['reconcileId', 'reconcileDatetime'],
                 ],
+                'additionalInfo' => ['reconcileId', 'reconcileDatetime'],
             ])
+            ->assertJsonMissingPath('virtualAccountData.additionalInfo')
             ->assertJsonMissingPath('virtualAccountData.paidAmount')
             ->assertJsonMissingPath('virtualAccountData.paymentFlagStatus');
 
